@@ -1,0 +1,16 @@
+{
+  "name": "tg-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Трекер онлайна и профиля Telegram: GitHub Actions (сбор) + Cloudflare Workers/D1 (бот и архив)",
+  "scripts": {
+    "setup": "node setup.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "big-integer": "1.6.52",
+    "libsodium-wrappers": "0.8.4",
+    "telegram": "2.26.22"
+  }
+}
