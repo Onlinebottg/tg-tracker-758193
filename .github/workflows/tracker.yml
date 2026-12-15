@@ -1,7 +1,7 @@
 name: tracker
 
-# Каждые 30 минут запускается задача, которая работает ~55 минут.
-# Благодаря очереди (concurrency) задачи идут одна за другой без пауз.
+# Сборщик работает «эстафетой»: каждый запуск живёт ~45 минут и перед выходом сам
+# запускает следующий. Расписание (cron) остаётся страховкой на случай сбоя эстафеты.
 on:
   schedule:
     - cron: '*/30 * * * *'
@@ -13,24 +13,42 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write   # нужно только чтобы запустить следующий запуск этого же workflow
 
 jobs:
   poll:
     runs-on: ubuntu-latest
     timeout-minutes: 58
     steps:
+      - name: Mark start
+        run: echo "START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
       - run: npm ci --omit=dev --no-audit --no-fund
-      - run: node poller/index.js
+      - id: poll
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_SESSION: ${{ secrets.TG_SESSION }}
           WORKER_URL: ${{ secrets.WORKER_URL }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
-          RUN_MINUTES: '55'
-          POLL_SECONDS: '30'
+          RUN_MINUTES: '45'
+          POLL_SECONDS: '20'
+        run: |
+          set +e
+          node poller/index.js
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Queue next run
+        # код 2 = сессия Telegram мертва, продолжать бессмысленно
+        if: ${{ !cancelled() && steps.poll.outputs.code != '2' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(date +%s)
+          # если запуск упал слишком быстро, не молотим впустую
+          if [ $((now - ${START:-$now})) -lt 600 ]; then sleep 240; fi
+          gh workflow run tracker.yml --repo "$GITHUB_REPOSITORY" || true
